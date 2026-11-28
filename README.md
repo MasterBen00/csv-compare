@@ -5,3 +5,7 @@
 - Run `npm test` to test parsing, row matching, and export.
 - Run `npx wrangler dev` to open a local preview.
 - Use **Try sample files** to see a comparison without choosing your own files.
+
+## Deployment
+
+Pushes to `master` trigger Cloudflare Workers Builds. Cloudflare runs `npm test` and then `npx wrangler deploy` to publish the Worker and its static assets.
