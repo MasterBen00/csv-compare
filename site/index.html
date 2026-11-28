@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f2f5f7">
-  <meta name="description" content="Compare two CSV files locally. Match rows by a shared column, review changes, and download the diff.">
+  <meta name="theme-color" content="#f7f7f2">
+  <meta name="description" content="Compare large CSV and Excel files locally. Match rows by a shared column, review changes, and download the diff.">
   <title>CSV Compare</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -12,51 +12,72 @@
 </head>
 <body>
   <header class="site-header">
-    <div class="page-width header-inner">
-      <a class="brand" href="/"><img src="/mark.svg" width="43" height="43" alt="">CSV Compare</a>
-      <p class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/></svg> Files stay on your device</p>
+    <div class="header-inner">
+      <a class="brand" href="/"><img src="/mark.svg" width="38" height="38" alt="">CSV Compare</a>
+      <p class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11Z"/><path d="m9 12 2 2 4-4"/></svg> Files stay on your device</p>
     </div>
   </header>
 
   <main class="page-width">
     <div class="intro">
-      <h1>Compare CSV files</h1>
-      <p>Match rows by a shared column and see what changed.</p>
+      <div>
+        <h1>Compare two spreadsheets</h1>
+        <p>Find added, removed, and changed rows in CSV and Excel files.</p>
+      </div>
+      <button id="sample" type="button" class="button outline">Try sample files</button>
     </div>
 
     <section class="workflow" aria-label="Set up a comparison">
       <div class="files">
         <div class="file-card" id="original-card">
-          <svg class="file-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z"/><path d="M14 2v6h5"/></svg>
-          <div class="file-info"><h2>Original CSV</h2><p id="original-name">Drop a CSV or choose a file</p></div>
-          <button class="button outline" id="original-picker" type="button" aria-label="Choose original CSV">Choose file</button>
-          <input id="original-input" type="file" accept=".csv,text/csv" hidden>
+          <div class="file-main">
+            <div class="file-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3Z"/><path d="M14 3v6h5M9 13h6m-6 4h4"/></svg></div>
+            <div class="file-info"><h2>Original</h2><p id="original-name">Drop a CSV or XLSX here</p></div>
+            <button class="button subtle" id="original-picker" type="button" aria-label="Choose original file">Choose file</button>
+          </div>
+          <div id="original-sheets" class="sheet-row" hidden>
+            <label for="original-sheet">Original worksheet</label><select id="original-sheet"></select>
+          </div>
+          <p id="original-issue" class="file-issue" role="status"></p>
+          <input id="original-input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
         </div>
         <div class="file-card" id="updated-card">
-          <svg class="file-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2h8l5 5v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z"/><path d="M14 2v6h5"/></svg>
-          <div class="file-info"><h2>Updated CSV</h2><p id="updated-name">Drop a CSV or choose a file</p></div>
-          <button class="button outline" id="updated-picker" type="button" aria-label="Choose updated CSV">Choose file</button>
-          <input id="updated-input" type="file" accept=".csv,text/csv" hidden>
+          <div class="file-main">
+            <div class="file-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h9l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V3Z"/><path d="M14 3v6h5M9 13h6m-6 4h4"/></svg></div>
+            <div class="file-info"><h2>Updated</h2><p id="updated-name">Drop a CSV or XLSX here</p></div>
+            <button class="button subtle" id="updated-picker" type="button" aria-label="Choose updated file">Choose file</button>
+          </div>
+          <div id="updated-sheets" class="sheet-row" hidden>
+            <label for="updated-sheet">Updated worksheet</label><select id="updated-sheet"></select>
+          </div>
+          <p id="updated-issue" class="file-issue" role="status"></p>
+          <input id="updated-input" type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
         </div>
       </div>
       <form id="match-form" class="controls">
         <label for="key">Match rows by</label>
         <select id="key" disabled><option value="">Choose a shared column</option></select>
-        <button id="compare" type="submit" class="button primary" disabled>Compare</button>
-        <button id="sample" type="button" class="button outline">Try sample files</button>
+        <button id="compare" type="submit" class="button primary" disabled>Compare files</button>
+        <button id="cancel" type="button" class="button subtle" hidden>Cancel comparison</button>
+        <div id="progress" class="progress" hidden>
+          <p id="progress-label" role="status"></p>
+          <progress aria-label="Comparison progress"></progress>
+        </div>
       </form>
       <p id="feedback" class="feedback" role="status"></p>
     </section>
 
     <section class="results" id="results" aria-label="Differences" hidden>
-      <div class="results-toolbar">
-        <div class="filters" role="group" aria-label="Filter by change">
-          <button type="button" class="filter" data-filter="all" aria-pressed="true">All <span></span></button>
-          <button type="button" class="filter" data-filter="added" aria-pressed="false">Added <span></span></button>
-          <button type="button" class="filter" data-filter="removed" aria-pressed="false">Removed <span></span></button>
-          <button type="button" class="filter" data-filter="changed" aria-pressed="false">Changed <span></span></button>
-        </div>
-        <button type="button" class="button outline" id="download">Download diff</button>
+      <div class="results-title">
+        <h2>Differences</h2>
+        <button type="button" class="button outline" id="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span>Download diff</span></button>
+      </div>
+      <p id="export-status" class="feedback" role="status"></p>
+      <div class="filters" role="group" aria-label="Filter by change">
+        <button type="button" class="filter" data-filter="all" aria-pressed="true">All <span></span></button>
+        <button type="button" class="filter" data-filter="added" aria-pressed="false">Added <span></span></button>
+        <button type="button" class="filter" data-filter="removed" aria-pressed="false">Removed <span></span></button>
+        <button type="button" class="filter" data-filter="changed" aria-pressed="false">Changed <span></span></button>
       </div>
       <div class="table-scroll" role="region" aria-label="CSV differences table" tabindex="0">
         <table>

@@ -1,11 +1,18 @@
 # CSV Compare
 
-[CSV Compare](https://csv-compare.baniamin.com/) compares two CSV exports in your browser without uploading either file. Pick a shared column with a unique value for each row, review the changes, and download the full diff.
+[CSV Compare](https://csv-compare.baniamin.com/) compares CSV and Excel (`.xlsx`) files on your device. Pick a worksheet for each Excel file and a shared column with unique values. Review the differences and download the full report as CSV.
 
+- Run `npm ci` to install the pinned dependencies.
 - Run `npm test` to test parsing, row matching, and export.
 - Run `npx wrangler dev` to open a local preview.
 - Use **Try sample files** to see a comparison without choosing your own files.
 
+## File sizes
+
+CSV input is streamed in a background worker, and the row index and results are kept in temporary browser storage. Capacity depends on your browser's available storage. CSV input must be UTF-8 with a header and no more than 1,024 columns.
+
+Excel uses the worksheet's displayed cell values, including formatted IDs. The first populated row supplies the headers. Workbooks up to 32 MiB compressed and 128 MiB expanded are supported. Save larger Excel sheets as CSV to use streaming.
+
 ## Deployment
 
-Pushes to `master` trigger Cloudflare Workers Builds. Cloudflare runs `npm test` and then `npx wrangler deploy` to publish the Worker and its static assets.
+Pushes to `master` trigger Cloudflare Workers Builds. Cloudflare runs `npm test` and then `npx wrangler deploy`. Wrangler builds the static assets, including a local copy of the Excel reader, before publishing.

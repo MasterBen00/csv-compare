@@ -1,12 +1,18 @@
-import { compareTables, diffCsv, parseCsv } from './compare.js';
+import { deleteComparison, purgeOldComparisons, removeExportLater } from './local-storage.js';
+import { STORAGE_PREFIX } from './result-store.js';
 
 const find = (id) => document.getElementById(id);
 const keySelect = find('key');
 const compareButton = find('compare');
+const cancel = find('cancel');
+const progress = find('progress');
+const progressLabel = find('progress-label');
 const feedback = find('feedback');
+const exportStatus = find('export-status');
 const results = find('results');
 const tableRows = find('table-rows');
 const download = find('download');
+const downloadLabel = download.querySelector('span');
 const pagination = find('pagination');
 const previous = find('previous-page');
 const next = find('next-page');
@@ -15,10 +21,10 @@ const pageSize = 25;
 const formatCount = new Intl.NumberFormat();
 const labels = { added: 'Added', removed: 'Removed', changed: 'Changed' };
 const files = { original: null, updated: null };
-const errors = { original: '', updated: '' };
-const requests = { original: 0, updated: 0 };
+const probes = { original: null, updated: null };
 
-let differences = [];
+let job;
+let preferredColumn = '';
 let filter = 'all';
 let page = 0;
 
@@ -29,71 +35,112 @@ function node(tag, text, className) {
   return element;
 }
 
-function report(message = '', isError = false) {
-  feedback.textContent = message;
-  feedback.toggleAttribute('data-error', isError);
+function report(target, message = '', error = false) {
+  target.textContent = message;
+  target.toggleAttribute('data-error', error);
 }
 
-function clearResults() {
-  results.hidden = true;
-  differences = [];
-  tableRows.replaceChildren();
+function newWorker() {
+  return new Worker(new URL('./engine.js', import.meta.url), { type: 'module' });
 }
 
-function showFile(side, name, loaded) {
-  find(`${side}-name`).textContent = name;
-  const picker = find(`${side}-picker`);
-  picker.textContent = loaded ? 'Replace' : 'Choose file';
-  picker.setAttribute('aria-label', `${loaded ? 'Replace' : 'Choose'} ${side} CSV`);
-}
-
-function refreshKey() {
-  const oldKey = keySelect.value;
-  const shared = files.original && files.updated
-    ? files.original.headers.filter((column) => files.updated.headers.includes(column))
+function refreshMatch() {
+  const original = files.original?.headers;
+  const updated = files.updated?.headers;
+  const shared = original?.length && updated?.length
+    ? original.filter((column) => updated.includes(column))
     : [];
+  const oldKey = preferredColumn || keySelect.value;
+  const likelyKey = shared.find((column) => /^(?:id|.+[-_ ]id|sku|email)$/i.test(column));
   keySelect.replaceChildren(new Option('Choose a shared column', ''));
   for (const column of shared) keySelect.add(new Option(column, column));
-  const likelyKey = shared.find((column) => /^(?:id|.+[-_ ]id|sku|email)$/i.test(column));
   keySelect.value = shared.includes(oldKey) ? oldKey : (likelyKey ?? (shared.length === 1 ? shared[0] : ''));
-  keySelect.disabled = shared.length === 0;
-  compareButton.disabled = !keySelect.value;
-  const fileErrors = Object.values(errors).filter(Boolean);
-  if (fileErrors.length) report(fileErrors.join(' '), true);
-  else if (files.original && files.updated && !shared.length) {
-    report('The files need at least one column with the same name.', true);
-  } else report();
+  keySelect.disabled = !shared.length || Boolean(job?.running);
+  compareButton.disabled = !keySelect.value || Boolean(job?.running);
+  if (original?.length && updated?.length && !shared.length) {
+    report(feedback, 'The files need at least one column with the same name.', true);
+  } else report(feedback);
 }
 
-async function loadFile(side, file) {
-  if (!file) return;
-  const request = ++requests[side];
-  const label = side === 'original' ? 'Original CSV' : 'Updated CSV';
-  files[side] = null;
-  errors[side] = '';
-  clearResults();
-  showFile(side, `Reading ${file.name}…`, false);
-  refreshKey();
-
-  try {
-    if (file.size > 5 * 1024 * 1024) throw new Error('Choose a CSV of 5 MB or less.');
-    const buffer = await file.arrayBuffer();
-    if (request !== requests[side]) return;
-
-    let text;
-    try {
-      text = new TextDecoder('utf-8', { fatal: true }).decode(buffer);
-    } catch {
-      throw new Error('Save this file as a UTF-8 CSV and try again.');
-    }
-    files[side] = parseCsv(text);
-    showFile(side, file.name, true);
-  } catch (error) {
-    if (request !== requests[side]) return;
-    errors[side] = `${label} — ${error.message}`;
-    showFile(side, 'Drop a CSV or choose a file', false);
+function retire() {
+  if (job) {
+    job.worker.terminate();
+    deleteComparison(job.id);
+    if (job.exportStarted) removeExportLater(job.id);
+    job = undefined;
   }
-  refreshKey();
+  results.hidden = true;
+  tableRows.replaceChildren();
+  cancel.hidden = true;
+  progress.hidden = true;
+  download.disabled = false;
+  downloadLabel.textContent = 'Download diff';
+  report(exportStatus);
+}
+
+function showFile(side) {
+  const state = files[side];
+  const fileName = find(`${side}-name`);
+  fileName.textContent = state?.pending ? 'Reading file…' : (state?.file?.name ?? 'Drop a CSV or XLSX here');
+  fileName.title = state?.file?.name ?? '';
+  const picker = find(`${side}-picker`);
+  picker.textContent = state?.file ? 'Replace' : 'Choose file';
+  picker.setAttribute('aria-label', `${state?.file ? 'Replace' : 'Choose'} ${side} file`);
+
+  const pickerRow = find(`${side}-sheets`);
+  const sheets = find(`${side}-sheet`);
+  pickerRow.hidden = !state?.sheets?.length;
+  sheets.replaceChildren(...(state?.sheets ?? []).map((sheet) => new Option(sheet, sheet)));
+  if (state?.sheet) sheets.value = state.sheet;
+  sheets.disabled = Boolean(state?.pending);
+  find(`${side}-issue`).textContent = state?.issue ?? '';
+}
+
+function stopProbe(side) {
+  probes[side]?.terminate();
+  probes[side] = null;
+}
+
+function inspect(side) {
+  const state = files[side];
+  state.pending = true;
+  state.headers = [];
+  state.issue = '';
+  showFile(side);
+  refreshMatch();
+  const probe = newWorker();
+  probes[side] = probe;
+
+  function completed(value, issue) {
+    if (probes[side] !== probe) return;
+    stopProbe(side);
+    Object.assign(state, value, { pending: false });
+    if (issue) state.issue = issue;
+    showFile(side);
+    refreshMatch();
+  }
+
+  probe.addEventListener('message', ({ data }) => {
+    if (data.type === 'done') completed(data.value);
+    if (data.type === 'error') completed({}, data.message);
+  });
+  probe.addEventListener('error', () => completed({}, 'The file reader could not start. Reload and try again.'));
+  probe.postMessage({ type: 'inspect', id: 1, input: state });
+}
+
+function choose(side, file) {
+  if (!file) return;
+  stopProbe(side);
+  retire();
+  const extension = file.name.split('.').at(-1).toLowerCase();
+  if (extension !== 'csv' && extension !== 'xlsx') {
+    files[side] = { file, issue: 'Choose a .csv or .xlsx file.' };
+    showFile(side);
+    refreshMatch();
+    return;
+  }
+  files[side] = { file, format: extension };
+  inspect(side);
 }
 
 function valueText(value) {
@@ -102,8 +149,8 @@ function valueText(value) {
   return node('span', value, 'data-value');
 }
 
-function valueCell(value, side, type) {
-  const cell = node('td', undefined, `${side} ${type}`);
+function valueCell(value, side, kind) {
+  const cell = node('td', undefined, `${side} ${kind}`);
   cell.append(valueText(value));
   return cell;
 }
@@ -119,20 +166,28 @@ function identity(row, result, span = 1) {
 }
 
 function renderDifference(result, fragment) {
-  const { kind, cells } = result;
+  const { kind, cells, fieldCount } = result;
+  const extra = fieldCount - cells.length;
+
   if (kind === 'changed') {
     cells.forEach(({ column, before, after }, index) => {
       const row = node('tr');
-      if (index === 0) identity(row, result, cells.length);
+      if (index === 0) identity(row, result, cells.length + Number(extra > 0));
       row.append(node('td', column), valueCell(before, 'original', kind), valueCell(after, 'updated', kind));
       fragment.append(row);
     });
+    if (extra) {
+      const row = node('tr');
+      const note = node('td', `${extra} more fields in the download`, 'preview-detail');
+      note.colSpan = 3;
+      row.append(note);
+      fragment.append(row);
+    }
     return;
   }
 
   const row = node('tr');
   identity(row, result);
-  const column = node('td', 'Entire row');
   const original = valueCell(null, 'original', kind);
   const updated = valueCell(null, 'updated', kind);
   const active = kind === 'added' ? updated : original;
@@ -144,86 +199,144 @@ function renderDifference(result, fragment) {
       value.append(valueText(kind === 'added' ? entry.after : entry.before));
       list.append(node('dt', entry.column), value);
     }
-    details.append(node('summary', `View row (${cells.length})`), list);
+    details.append(node('summary', 'View row'), list);
+    if (extra) details.append(node('p', `${extra} more fields in the download`, 'preview-detail'));
     active.replaceChildren(details);
   } else active.textContent = 'Key only';
-  row.append(column, original, updated);
+  row.append(node('td', 'Entire row'), original, updated);
   fragment.append(row);
 }
 
-function renderResults() {
-  const selected = filter === 'all' ? differences : differences.filter(({ kind }) => kind === filter);
-  const pages = Math.max(1, Math.ceil(selected.length / pageSize));
-  const fragment = document.createDocumentFragment();
-  for (const result of selected.slice(page * pageSize, (page + 1) * pageSize)) {
-    renderDifference(result, fragment);
-  }
+function send(own, type, details, done, fail, onProgress) {
+  const id = ++own.sequence;
+  own.pending.set(id, { done, fail, onProgress });
+  own.worker.postMessage({ type, id, ...details });
+}
 
-  if (!selected.length) {
-    const row = node('tr');
-    const message = filter === 'all' ? 'No differences found.' : `No ${filter} rows.`;
-    const cell = node('td', message, 'empty-row');
-    cell.colSpan = 5;
-    row.append(cell);
-    fragment.append(row);
-  }
-
-  tableRows.replaceChildren(fragment);
-  for (const button of filters) {
-    button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
-  }
+function loadPage() {
+  const own = job;
+  const order = ++own.pageRequest;
+  const pages = Math.max(1, Math.ceil(own.counts[filter] / pageSize));
+  for (const button of filters) button.setAttribute('aria-pressed', String(button.dataset.filter === filter));
   pagination.hidden = pages === 1;
   previous.disabled = page === 0;
   next.disabled = page + 1 >= pages;
-  find('page-count').textContent = `Page ${page + 1} of ${pages}`;
+  find('page-count').textContent = `Page ${formatCount.format(page + 1)} of ${formatCount.format(pages)}`;
+
+  send(own, 'page', { filter, offset: page * pageSize, count: pageSize }, (records) => {
+    if (job !== own || order !== own.pageRequest) return;
+    const fragment = document.createDocumentFragment();
+    for (const result of records) renderDifference(result, fragment);
+    if (!records.length) {
+      const row = node('tr');
+      const cell = node('td', filter === 'all' ? 'No differences found.' : `No ${filter} rows.`, 'empty-row');
+      cell.colSpan = 5;
+      row.append(cell);
+      fragment.append(row);
+    }
+    tableRows.replaceChildren(fragment);
+  }, (message) => report(exportStatus, message, true));
 }
 
-function compare() {
-  const key = keySelect.value;
-  if (!key || !files.original || !files.updated) return;
-  clearResults();
-  try {
-    differences = compareTables(files.original, files.updated, key);
-  } catch (error) {
-    report(error.message, true);
-    return;
-  }
-
-  const counts = { all: differences.length, added: 0, removed: 0, changed: 0 };
-  for (const { kind } of differences) counts[kind]++;
+function resultsReady(own, column, counts) {
+  own.running = false;
+  own.counts = counts;
+  cancel.hidden = true;
+  progress.hidden = true;
+  refreshMatch();
   for (const button of filters) {
     button.querySelector('span').textContent = formatCount.format(counts[button.dataset.filter]);
   }
   filter = 'all';
   page = 0;
-  find('key-heading').textContent = key;
-  results.setAttribute('aria-label', `Differences, ${counts.all} affected rows`);
-  download.disabled = differences.length === 0;
+  find('key-heading').textContent = column;
+  results.setAttribute('aria-label', `Differences, ${formatCount.format(counts.all)} affected rows`);
+  download.disabled = counts.all === 0;
   results.hidden = false;
-  report();
-  renderResults();
+  loadPage();
+}
+
+function startComparison() {
+  const column = keySelect.value;
+  if (!column || !files.original?.headers?.length || !files.updated?.headers?.length || job?.running) return;
+  retire();
+  const worker = newWorker();
+  const id = STORAGE_PREFIX + Date.now() + '-' + crypto.randomUUID();
+  const own = { worker, id, running: true, sequence: 0, pageRequest: 0, pending: new Map() };
+  job = own;
+  refreshMatch();
+  cancel.hidden = false;
+  progress.hidden = false;
+  progressLabel.textContent = 'Starting comparison…';
+
+  const fail = (message) => {
+    if (job !== own) return;
+    retire();
+    refreshMatch();
+    report(feedback, message, true);
+  };
+  worker.addEventListener('message', ({ data }) => {
+    if (job !== own) return;
+    const handler = own.pending.get(data.id);
+    if (!handler) return;
+    if (data.type === 'progress') {
+      handler.onProgress?.(data);
+    } else {
+      own.pending.delete(data.id);
+      if (data.type === 'done') handler.done(data.value);
+      if (data.type === 'error') handler.fail(data.message);
+    }
+  });
+  worker.addEventListener('error', () => fail('The comparison worker stopped. Reload the page and try again.'));
+  send(own, 'compare', { jobId: id, original: files.original, updated: files.updated, column },
+    (counts) => resultsReady(own, column, counts), fail, ({ phase, rows }) => {
+      const action = { original: 'Indexing original', updated: 'Comparing updated', removed: 'Checking removed rows' };
+      progressLabel.textContent = rows ? `${action[phase]} · ${formatCount.format(rows)} rows` : `${action[phase]}…`;
+    });
 }
 
 function saveDiff() {
-  if (!differences.length) return;
-  const blob = new Blob([diffCsv(differences)], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const link = node('a');
-  link.href = url;
-  link.download = 'csv-diff.csv';
-  document.body.append(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  if (!job?.counts?.all || download.disabled) return;
+  const own = job;
+  own.exportStarted = true;
+  download.disabled = true;
+  downloadLabel.textContent = 'Preparing diff…';
+  report(exportStatus);
+
+  function finish(message, error) {
+    download.disabled = false;
+    downloadLabel.textContent = 'Download diff';
+    report(exportStatus, message, error);
+  }
+  send(own, 'export', {}, (blob) => {
+    const url = URL.createObjectURL(blob);
+    const link = node('a');
+    link.href = url;
+    link.download = 'csv-diff.csv';
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 2 * 60 * 1000);
+    finish('Download started.');
+  }, (message) => finish(message, true), ({ rows }) => {
+    report(exportStatus, `Preparing download · ${formatCount.format(rows)} of ${formatCount.format(own.counts.all)} rows`);
+  });
 }
 
 for (const side of Object.keys(files)) {
   const input = find(`${side}-input`);
   const card = find(`${side}-card`);
+  const sheet = find(`${side}-sheet`);
   find(`${side}-picker`).addEventListener('click', () => input.click());
   input.addEventListener('change', () => {
-    loadFile(side, input.files[0]);
+    choose(side, input.files[0]);
     input.value = '';
+  });
+  sheet.addEventListener('change', () => {
+    stopProbe(side);
+    retire();
+    files[side].sheet = sheet.value;
+    inspect(side);
   });
   card.addEventListener('dragover', (event) => {
     if (!event.dataTransfer.types.includes('Files')) return;
@@ -238,7 +351,7 @@ for (const side of Object.keys(files)) {
     if (!event.dataTransfer.files.length) return;
     event.preventDefault();
     card.classList.remove('dragging');
-    loadFile(side, event.dataTransfer.files[0]);
+    choose(side, event.dataTransfer.files[0]);
   });
 }
 
@@ -248,46 +361,58 @@ window.addEventListener('dragover', (event) => {
 window.addEventListener('drop', (event) => {
   if (event.dataTransfer.files.length) event.preventDefault();
 });
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) return;
+  stopProbe('original');
+  stopProbe('updated');
+  retire();
+});
 
 find('match-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  compare();
+  startComparison();
 });
 keySelect.addEventListener('change', () => {
-  clearResults();
-  report();
+  preferredColumn = keySelect.value;
+  retire();
+  report(feedback);
   compareButton.disabled = !keySelect.value;
 });
+cancel.addEventListener('click', () => {
+  retire();
+  refreshMatch();
+  report(feedback, 'Comparison canceled.');
+});
 find('sample').addEventListener('click', () => {
+  retire();
   const samples = {
     original: ['orders-before.csv', 'Order ID,Status,Total\nA-104,Shipped,$54.00\nA-106,Pending,$38.00\nA-108,Canceled,$92.00\nA-110,Shipped,$24.00'],
     updated: ['orders-after.csv', 'Order ID,Status,Total\nA-110,Shipped,$24.00\nA-106,Shipped,$38.00\nA-104,Shipped,$59.00\nA-109,Pending,$42.00'],
   };
   for (const [side, [name, csv]] of Object.entries(samples)) {
-    requests[side]++;
-    errors[side] = '';
-    files[side] = parseCsv(csv);
-    showFile(side, name, true);
+    stopProbe(side);
+    files[side] = { file: new File([csv], name, { type: 'text/csv' }), format: 'csv', headers: ['Order ID', 'Status', 'Total'] };
+    showFile(side);
   }
-  refreshKey();
-  keySelect.value = 'Order ID';
-  compareButton.disabled = false;
-  compare();
+  preferredColumn = 'Order ID';
+  refreshMatch();
+  startComparison();
 });
 
 for (const button of filters) {
   button.addEventListener('click', () => {
     filter = button.dataset.filter;
     page = 0;
-    renderResults();
+    loadPage();
   });
 }
 previous.addEventListener('click', () => {
   page--;
-  renderResults();
+  loadPage();
 });
 next.addEventListener('click', () => {
   page++;
-  renderResults();
+  loadPage();
 });
 download.addEventListener('click', saveDiff);
+purgeOldComparisons();
