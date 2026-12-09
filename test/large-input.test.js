@@ -2,8 +2,9 @@ import { deepEqual, equal, rejects } from 'node:assert/strict';
 import { test } from 'node:test';
 import 'fake-indexeddb/auto';
 import * as xlsx from 'xlsx';
-import { readCsvRows } from '../site/csv-stream.js';
-import { openComparison, pageOf, runComparison } from '../site/result-store.js';
+import { parseCsv, readCsvRows } from '../site/csv-stream.js';
+import { diffHeaderFor, diffLines } from '../site/compare.js';
+import { openComparison, pageOf, runComparison, storedBatches } from '../site/result-store.js';
 import { inspectWorkbook, readWorkbookRows } from '../site/workbook.js';
 
 async function collect(rows) {
@@ -11,6 +12,28 @@ async function collect(rows) {
   for await (const row of rows) output.push(row);
   return output;
 }
+
+test('compares and exports distinct composite keys with repeated IDs and reordered headers', async () => {
+  const keys = ['Order ID', 'Line Number'];
+  const db = await openComparison('test-composite');
+  try {
+    const before = 'Order ID,Line Number,Status\nA,1,Open\nA,2,Open\n"a,b",c,Old\na,"b,c",Same';
+    const after = 'Line Number,Status,Order ID\n1,Closed,A\nc,New,"a,b"\n"b,c",Same,a\n3,New,A';
+    const counts = await runComparison(db, readCsvRows(new Blob([before])), readCsvRows(new Blob([after])), keys);
+    deepEqual(counts, { all: 4, added: 1, removed: 1, changed: 2 });
+    deepEqual((await pageOf(db, 'changed', 0, 10)).map(({ key }) => key), [['A', '1'], ['a,b', 'c']]);
+
+    let exportCsv = diffHeaderFor(keys);
+    for await (const results of storedBatches(db, 'results')) {
+      for (const { value } of results) exportCsv += [...diffLines(value)].join('');
+    }
+    const output = parseCsv(exportCsv);
+    deepEqual(output.headers.slice(0, 4), ['Change', 'Key: Order ID', 'Key: Line Number', 'Column']);
+    deepEqual(output.rows[2].slice(0, 4), ['changed', 'a,b', 'c', 'Status']);
+  } finally {
+    db.close();
+  }
+});
 
 test('streams UTF-8, CRLF, quotes, and multiline fields across byte chunks', async () => {
   const file = new Blob(['\uFEFFID,Note\r\n001,"café ""quoted""\r\n東京"\r\n002,🍋']);

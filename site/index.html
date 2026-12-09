@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f7f7f2">
-  <meta name="description" content="Compare large CSV and Excel files locally. Match rows by a shared column, review changes, and download the diff.">
+  <meta name="description" content="Compare large CSV and Excel files locally. Match rows by one or more shared columns, review changes, and download the diff.">
   <title>CSV Compare</title>
   <link rel="icon" href="/mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
@@ -55,8 +55,10 @@
         </div>
       </div>
       <form id="match-form" class="controls">
-        <label for="key">Match rows by</label>
-        <select id="key" disabled><option value="">Choose a shared column</option></select>
+        <fieldset id="key" class="key-picker" disabled>
+          <legend>Match rows by</legend>
+          <div id="key-options" class="key-options">Choose both files to see shared columns.</div>
+        </fieldset>
         <button id="compare" type="submit" class="button primary" disabled>Compare files</button>
         <button id="cancel" type="button" class="button subtle" hidden>Cancel comparison</button>
         <div id="progress" class="progress" hidden>

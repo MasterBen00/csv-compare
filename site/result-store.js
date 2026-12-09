@@ -42,7 +42,8 @@ function writeBatch(db, stores, write) {
 function checkDuplicate(request, key, side, fail) {
   request.addEventListener('error', () => {
     if (request.error.name === 'ConstraintError') {
-      fail(new Error(`${side} file has duplicate key “${key.slice(0, 80)}”. Pick a column with unique values.`));
+      const label = Array.isArray(key) ? JSON.stringify(key) : key;
+      fail(new Error(`${side} file has duplicate key “${label.slice(0, 80)}”. Pick columns whose combined values are unique.`));
     }
   });
 }
@@ -185,7 +186,7 @@ function preview(value) {
   const shorten = (text) => text?.length > 1200 ? text.slice(0, 1200) + '…' : text;
   return {
     id: value.id,
-    key: shorten(value.key),
+    key: Array.isArray(value.key) ? value.key.map(shorten) : shorten(value.key),
     kind: value.kind,
     fieldCount: value.cells.length,
     cells: value.cells.slice(0, 64).map(({ column, before, after }) => ({

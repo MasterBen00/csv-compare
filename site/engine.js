@@ -1,4 +1,4 @@
-import { diffHeader, diffLines } from './compare.js';
+import { diffHeaderFor, diffLines } from './compare.js';
 import { readCsvRows } from './csv-stream.js';
 import { inspectWorkbook, readWorkbookRows } from './workbook.js';
 import { openComparison, pageOf, runComparison, storedBatches } from './result-store.js';
@@ -9,6 +9,7 @@ const exportChunk = 512 * 1024;
 
 let db;
 let jobId;
+let keyColumns;
 let exported;
 
 async function* inputRows({ file, format, sheet }) {
@@ -52,7 +53,7 @@ async function exportCsv(progress) {
   const parts = [];
   let size = 0;
   let rows = 0;
-  let chunk = diffHeader;
+  let chunk = diffHeaderFor(keyColumns);
 
   async function flush() {
     if (disk) {
@@ -123,8 +124,9 @@ self.addEventListener('message', async ({ data }) => {
       value = await inspect(data.input);
     } else if (type === 'compare') {
       jobId = data.jobId;
+      keyColumns = data.columns;
       db = await openComparison(jobId);
-      value = await runComparison(db, inputRows(data.original), inputRows(data.updated), data.column, progress);
+      value = await runComparison(db, inputRows(data.original), inputRows(data.updated), keyColumns, progress);
     } else if (type === 'page') {
       value = await pageOf(db, data.filter, data.offset, data.count);
     } else if (type === 'export') {

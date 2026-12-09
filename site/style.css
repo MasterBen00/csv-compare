@@ -48,6 +48,11 @@ h1 { font-size: clamp(2.45rem, 4.05vw, 3.9rem); }
 .controls label { flex-shrink: 0; font-size: clamp(.97rem, 1.6vw, 1.46rem); font-weight: 700; letter-spacing: -.023em; }
 select { min-width: 0; min-height: 44px; padding: .54em .8em; border: 1px solid #aebdad; border-radius: 8px; color: var(--ink); background: var(--surface); }
 .controls select { width: clamp(170px, 22vw, 331px); font-size: clamp(.97rem, 1.5vw, 1.35rem); }
+.key-picker { flex: 1 1 285px; min-width: 0; margin: 0; border: 1px solid #aebdad; border-radius: 8px; }
+.key-picker legend { padding: 0 .35em; font-weight: 700; }
+.key-options { display: flex; flex-wrap: wrap; gap: .25em 1em; max-height: 8em; overflow: auto; }
+.key-options label { display: flex; align-items: center; gap: .35em; flex: 0 1 auto; font-size: .95rem; font-weight: 500; letter-spacing: normal; overflow-wrap: anywhere; }
+.key-options input { accent-color: var(--forest); }
 .button { display: inline-flex; justify-content: center; align-items: center; gap: .55em; border: 1px solid var(--forest); border-radius: 8px; padding: .55em 1.15em; min-height: 44px; color: var(--ink); background: var(--surface); font-size: clamp(.9rem, 1.4vw, 1.25rem); line-height: 1.2; font-weight: 650; white-space: nowrap; cursor: pointer; }
 .button.primary { min-width: clamp(125px, 15.6vw, 239px); border-color: #b5df6b; background: var(--lime); font-size: clamp(.95rem, 1.6vw, 1.48rem); font-weight: 750; }
 .button.subtle { border-color: #b8c4b6; background: transparent; font-weight: 600; }

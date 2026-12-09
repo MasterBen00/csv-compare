@@ -35,6 +35,15 @@ test('rejects blank keys with the side that needs fixing', () => {
   throws(() => key([' ', 'B'], 1), /original.*blank.*ID/i);
 });
 
+test('reads a composite key by column name without delimiter collisions', () => {
+  const key = keyReader(['Line Number', 'Order ID', 'Status'], ['Order ID', 'Line Number'], 'Updated');
+  deepEqual(key(['b,c', 'a', 'Open'], 1), ['a', 'b,c']);
+  deepEqual(key(['c', 'a,b', 'Open'], 2), ['a,b', 'c']);
+  throws(() => key(['', 'a', 'Open'], 3), /updated.*blank.*Line Number/i);
+  deepEqual(columnsToCompare(['Order ID', 'Line Number', 'Status'], ['Status', 'Line Number', 'Order ID'],
+    ['Order ID', 'Line Number']), [['Status', 2, 0]]);
+});
+
 test('distinguishes an empty value from a missing column and escapes formulas in exports', () => {
   const before = parseCsv('ID,Value\n=2+2,A');
   const after = parseCsv('ID,Value,Extra\n=2+2,"=a,b",');

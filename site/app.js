@@ -3,6 +3,7 @@ import { STORAGE_PREFIX } from './result-store.js';
 
 const find = (id) => document.getElementById(id);
 const keySelect = find('key');
+const keyOptions = find('key-options');
 const compareButton = find('compare');
 const cancel = find('cancel');
 const progress = find('progress');
@@ -24,7 +25,7 @@ const files = { original: null, updated: null };
 const probes = { original: null, updated: null };
 
 let job;
-let preferredColumn = '';
+let preferredColumns = null;
 let filter = 'all';
 let page = 0;
 
@@ -50,15 +51,26 @@ function refreshMatch() {
   const shared = original?.length && updated?.length
     ? original.filter((column) => updated.includes(column))
     : [];
-  const oldKey = preferredColumn || keySelect.value;
+  const missingPreference = preferredColumns?.find((column) => !shared.includes(column));
   const likelyKey = shared.find((column) => /^(?:id|.+[-_ ]id|sku|email)$/i.test(column));
-  keySelect.replaceChildren(new Option('Choose a shared column', ''));
-  for (const column of shared) keySelect.add(new Option(column, column));
-  keySelect.value = shared.includes(oldKey) ? oldKey : (likelyKey ?? (shared.length === 1 ? shared[0] : ''));
+  const defaults = likelyKey ? [likelyKey] : shared.length === 1 ? shared : [];
+  const selected = missingPreference ? [] : preferredColumns ?? defaults;
+  keyOptions.replaceChildren(...shared.map((column) => {
+    const label = node('label');
+    const input = node('input');
+    input.type = 'checkbox';
+    input.value = column;
+    input.checked = selected.includes(column);
+    label.append(input, node('span', column));
+    return label;
+  }));
+  if (!shared.length) keyOptions.textContent = 'Choose both files to see shared columns.';
   keySelect.disabled = !shared.length || Boolean(job?.running);
-  compareButton.disabled = !keySelect.value || Boolean(job?.running);
+  compareButton.disabled = !selected.length || Boolean(job?.running);
   if (original?.length && updated?.length && !shared.length) {
     report(feedback, 'The files need at least one column with the same name.', true);
+  } else if (shared.length && missingPreference) {
+    report(feedback, `“${missingPreference.slice(0, 80)}” is no longer shared. Choose the match columns for these files.`);
   } else report(feedback);
 }
 
@@ -158,7 +170,7 @@ function valueCell(value, side, kind) {
 function identity(row, result, span = 1) {
   const change = node('td');
   change.append(node('span', labels[result.kind], `status ${result.kind}`));
-  const key = node('th', result.key);
+  const key = node('th', Array.isArray(result.key) ? JSON.stringify(result.key) : result.key);
   key.scope = 'row';
   change.rowSpan = span;
   key.rowSpan = span;
@@ -238,7 +250,7 @@ function loadPage() {
   }, (message) => report(exportStatus, message, true));
 }
 
-function resultsReady(own, column, counts) {
+function resultsReady(own, columns, counts) {
   own.running = false;
   own.counts = counts;
   cancel.hidden = true;
@@ -249,7 +261,7 @@ function resultsReady(own, column, counts) {
   }
   filter = 'all';
   page = 0;
-  find('key-heading').textContent = column;
+  find('key-heading').textContent = columns.join(' + ');
   results.setAttribute('aria-label', `Differences, ${formatCount.format(counts.all)} affected rows`);
   download.disabled = counts.all === 0;
   results.hidden = false;
@@ -257,8 +269,9 @@ function resultsReady(own, column, counts) {
 }
 
 function startComparison() {
-  const column = keySelect.value;
-  if (!column || !files.original?.headers?.length || !files.updated?.headers?.length || job?.running) return;
+  const columns = checkedColumns();
+  if (!columns.length || !files.original?.headers?.length || !files.updated?.headers?.length || job?.running) return;
+  preferredColumns = columns;
   retire();
   const worker = newWorker();
   const id = STORAGE_PREFIX + Date.now() + '-' + crypto.randomUUID();
@@ -288,8 +301,8 @@ function startComparison() {
     }
   });
   worker.addEventListener('error', () => fail('The comparison worker stopped. Reload the page and try again.'));
-  send(own, 'compare', { jobId: id, original: files.original, updated: files.updated, column },
-    (counts) => resultsReady(own, column, counts), fail, ({ phase, rows }) => {
+  send(own, 'compare', { jobId: id, original: files.original, updated: files.updated, columns },
+    (counts) => resultsReady(own, columns, counts), fail, ({ phase, rows }) => {
       const action = { original: 'Indexing original', updated: 'Comparing updated', removed: 'Checking removed rows' };
       progressLabel.textContent = rows ? `${action[phase]} · ${formatCount.format(rows)} rows` : `${action[phase]}…`;
     });
@@ -372,11 +385,15 @@ find('match-form').addEventListener('submit', (event) => {
   event.preventDefault();
   startComparison();
 });
+function checkedColumns() {
+  return [...keyOptions.querySelectorAll('input:checked')].map((input) => input.value);
+}
+
 keySelect.addEventListener('change', () => {
-  preferredColumn = keySelect.value;
+  preferredColumns = checkedColumns();
   retire();
   report(feedback);
-  compareButton.disabled = !keySelect.value;
+  compareButton.disabled = !preferredColumns.length;
 });
 cancel.addEventListener('click', () => {
   retire();
@@ -394,7 +411,7 @@ find('sample').addEventListener('click', () => {
     files[side] = { file: new File([csv], name, { type: 'text/csv' }), format: 'csv', headers: ['Order ID', 'Status', 'Total'] };
     showFile(side);
   }
-  preferredColumn = 'Order ID';
+  preferredColumns = ['Order ID'];
   refreshMatch();
   startComparison();
 });
