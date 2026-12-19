@@ -1,11 +1,12 @@
 # CSV Compare
 
-[CSV Compare](https://csv-compare.baniamin.com/) compares CSV and Excel (`.xlsx`) files on your device. Pick a worksheet for each Excel file and a shared column with unique values. Review the differences and download the full report as CSV.
+[CSV Compare](https://csv-compare.baniamin.com/) compares CSV and Excel (`.xlsx`) files on your device. Pick a worksheet for each Excel file and one or more shared columns that uniquely identify each row. Review the differences and download the full report as CSV.
 
 - Run `npm ci` to install the pinned dependencies.
 - Run `npm test` to test parsing, row matching, and export.
 - Run `npx wrangler dev` to open a local preview.
 - Use **Try sample files** to see a comparison without choosing your own files.
+- Use **Try matching two columns** to match order lines by Order ID and Line ID together.
 
 ## File sizes
 

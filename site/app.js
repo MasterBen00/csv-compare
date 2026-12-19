@@ -400,20 +400,31 @@ cancel.addEventListener('click', () => {
   refreshMatch();
   report(feedback, 'Comparison canceled.');
 });
-find('sample').addEventListener('click', () => {
+function loadSample(headers, keys, samples) {
   retire();
-  const samples = {
-    original: ['orders-before.csv', 'Order ID,Status,Total\nA-104,Shipped,$54.00\nA-106,Pending,$38.00\nA-108,Canceled,$92.00\nA-110,Shipped,$24.00'],
-    updated: ['orders-after.csv', 'Order ID,Status,Total\nA-110,Shipped,$24.00\nA-106,Shipped,$38.00\nA-104,Shipped,$59.00\nA-109,Pending,$42.00'],
-  };
-  for (const [side, [name, csv]] of Object.entries(samples)) {
+  for (const [side, [name, rows]] of Object.entries(samples)) {
     stopProbe(side);
-    files[side] = { file: new File([csv], name, { type: 'text/csv' }), format: 'csv', headers: ['Order ID', 'Status', 'Total'] };
+    const csv = `${headers.join(',')}\n${rows}`;
+    files[side] = { file: new File([csv], name, { type: 'text/csv' }), format: 'csv', headers };
     showFile(side);
   }
-  preferredColumns = ['Order ID'];
+  preferredColumns = keys;
   refreshMatch();
   startComparison();
+}
+
+find('sample').addEventListener('click', () => {
+  loadSample(['Order ID', 'Status', 'Total'], ['Order ID'], {
+    original: ['orders-before.csv', 'A-104,Shipped,$54.00\nA-106,Pending,$38.00\nA-108,Canceled,$92.00\nA-110,Shipped,$24.00'],
+    updated: ['orders-after.csv', 'A-110,Shipped,$24.00\nA-106,Shipped,$38.00\nA-104,Shipped,$59.00\nA-109,Pending,$42.00'],
+  });
+});
+
+find('sample-lines').addEventListener('click', () => {
+  loadSample(['Order ID', 'Line ID', 'Product', 'Quantity'], ['Order ID', 'Line ID'], {
+    original: ['order-lines-before.csv', 'A-104,1,Notebook,2\nA-104,2,Pen,3\nA-105,1,Folder,1\nA-105,2,Paper,1'],
+    updated: ['order-lines-after.csv', 'A-105,1,Folder,1\nA-104,2,Pen,4\nA-104,1,Notebook,2\nA-105,3,Labels,1'],
+  });
 });
 
 for (const button of filters) {

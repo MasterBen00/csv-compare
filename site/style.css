@@ -26,6 +26,7 @@ svg { display: block; width: 1.3em; height: 1.3em; flex: none; fill: none; strok
 .privacy svg { font-size: 1.12em; color: var(--forest); }
 main { padding-block: clamp(36px, 4.3vw, 67px) 40px; }
 .intro { display: flex; justify-content: space-between; align-items: flex-end; gap: 22px; margin: 0 0 clamp(21px, 2.3vw, 35px); }
+.sample-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 h1, .results-title h2 { margin: 0; line-height: 1.04; font-weight: 780; letter-spacing: -.052em; }
 h1 { font-size: clamp(2.45rem, 4.05vw, 3.9rem); }
 .intro p { margin: 10px 0 0; color: var(--ink); font-size: clamp(1rem, 1.65vw, 1.5rem); line-height: 1.45; letter-spacing: -.015em; }
