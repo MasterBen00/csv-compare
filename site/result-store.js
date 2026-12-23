@@ -1,3 +1,4 @@
+import { cellMatcher } from './cell-match.js';
 import { columnsToCompare, keyReader, rowDifference } from './compare.js';
 
 const BATCH_ROWS = 768;
@@ -111,7 +112,8 @@ export async function* storedBatches(db, name) {
   }
 }
 
-export async function runComparison(db, original, updated, keyColumn, progress = () => {}) {
+export async function runComparison(db, original, updated, keyColumn, progress = () => {}, settings) {
+  const sameCell = cellMatcher(settings);
   const beforeHead = (await original.next()).value;
   const beforeKey = keyReader(beforeHead, keyColumn, 'Original');
   progress({ phase: 'original', rows: 0 });
@@ -151,7 +153,7 @@ export async function runComparison(db, original, updated, keyColumn, progress =
           try {
             const before = lookup.result;
             const id = before?.position ?? originalCount + position;
-            recordResult(results, rowDifference(id, key, before?.row ?? null, row, columns), size + (before?.size ?? 0));
+            recordResult(results, rowDifference(id, key, before?.row ?? null, row, columns, sameCell), size + (before?.size ?? 0));
             if (before) originals.delete(key);
           } catch (error) {
             fail(error);
@@ -168,7 +170,7 @@ export async function runComparison(db, original, updated, keyColumn, progress =
     await writeBatch(db, ['results'], (transaction) => {
       const results = transaction.objectStore('results');
       for (const { key, value } of batch) {
-        recordResult(results, rowDifference(value.position, key, value.row, null, columns), value.size);
+        recordResult(results, rowDifference(value.position, key, value.row, null, columns, sameCell), value.size);
       }
     });
     progress({ phase: 'removed', rows: counts.removed });

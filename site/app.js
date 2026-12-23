@@ -1,9 +1,14 @@
 import { deleteComparison, purgeOldComparisons, removeExportLater } from './local-storage.js';
+import { describeSettings, readTolerance } from './cell-match.js';
 import { STORAGE_PREFIX } from './result-store.js';
 
 const find = (id) => document.getElementById(id);
 const keySelect = find('key');
 const keyOptions = find('key-options');
+const settingsFields = find('settings');
+const ignoreCase = find('ignore-case');
+const ignoreSpace = find('ignore-space');
+const tolerance = find('tolerance');
 const compareButton = find('compare');
 const cancel = find('cancel');
 const progress = find('progress');
@@ -66,6 +71,7 @@ function refreshMatch() {
   }));
   if (!shared.length) keyOptions.textContent = 'Choose both files to see shared columns.';
   keySelect.disabled = !shared.length || Boolean(job?.running);
+  settingsFields.disabled = Boolean(job?.running);
   compareButton.disabled = !selected.length || Boolean(job?.running);
   if (original?.length && updated?.length && !shared.length) {
     report(feedback, 'The files need at least one column with the same name.', true);
@@ -250,7 +256,7 @@ function loadPage() {
   }, (message) => report(exportStatus, message, true));
 }
 
-function resultsReady(own, columns, counts) {
+function resultsReady(own, columns, settings, counts) {
   own.running = false;
   own.counts = counts;
   cancel.hidden = true;
@@ -262,6 +268,8 @@ function resultsReady(own, columns, counts) {
   filter = 'all';
   page = 0;
   find('key-heading').textContent = columns.join(' + ');
+  const used = describeSettings(settings);
+  report(find('settings-used'), used.length ? `Settings used: ${used.join('; ')}.` : '');
   results.setAttribute('aria-label', `Differences, ${formatCount.format(counts.all)} affected rows`);
   download.disabled = counts.all === 0;
   results.hidden = false;
@@ -271,6 +279,15 @@ function resultsReady(own, columns, counts) {
 function startComparison() {
   const columns = checkedColumns();
   if (!columns.length || !files.original?.headers?.length || !files.updated?.headers?.length || job?.running) return;
+  let settings;
+  try {
+    settings = { ignoreCase: ignoreCase.checked, ignoreSpace: ignoreSpace.checked, tolerance: readTolerance(tolerance.value) };
+  } catch (error) {
+    report(feedback, error.message, true);
+    settingsFields.closest('details').open = true;
+    tolerance.focus();
+    return;
+  }
   preferredColumns = columns;
   retire();
   const worker = newWorker();
@@ -301,8 +318,8 @@ function startComparison() {
     }
   });
   worker.addEventListener('error', () => fail('The comparison worker stopped. Reload the page and try again.'));
-  send(own, 'compare', { jobId: id, original: files.original, updated: files.updated, columns },
-    (counts) => resultsReady(own, columns, counts), fail, ({ phase, rows }) => {
+  send(own, 'compare', { jobId: id, original: files.original, updated: files.updated, columns, settings },
+    (counts) => resultsReady(own, columns, settings, counts), fail, ({ phase, rows }) => {
       const action = { original: 'Indexing original', updated: 'Comparing updated', removed: 'Checking removed rows' };
       progressLabel.textContent = rows ? `${action[phase]} · ${formatCount.format(rows)} rows` : `${action[phase]}…`;
     });
@@ -394,6 +411,12 @@ keySelect.addEventListener('change', () => {
   retire();
   report(feedback);
   compareButton.disabled = !preferredColumns.length;
+});
+settingsFields.addEventListener('input', () => {
+  const active = [ignoreCase.checked, ignoreSpace.checked, tolerance.value.trim()].filter(Boolean).length;
+  find('settings-count').textContent = active ? `(${active} on)` : '';
+  if (job) retire();
+  report(feedback);
 });
 cancel.addEventListener('click', () => {
   retire();

@@ -62,6 +62,18 @@
           <legend>Match rows by</legend>
           <div id="key-options" class="key-options">Choose both files to see shared columns.</div>
         </fieldset>
+        <details class="settings">
+          <summary>Comparison settings <span id="settings-count"></span></summary>
+          <fieldset id="settings">
+            <legend class="visually-hidden">Comparison settings</legend>
+            <label><input id="ignore-case" type="checkbox" autocomplete="off"><span>Ignore letter case</span></label>
+            <label><input id="ignore-space" type="checkbox" autocomplete="off"><span>Ignore leading, trailing, and repeated spaces</span></label>
+            <label for="tolerance">Number tolerance</label>
+            <input id="tolerance" type="text" inputmode="decimal" autocomplete="off" placeholder="Off" aria-describedby="tolerance-help">
+            <p id="tolerance-help">Plain numbers this close count as equal, such as 0.01. Values like $5, 1,250, or 007 are compared as text.</p>
+            <p>These settings apply to compared values. The columns under “Match rows by” must still match exactly.</p>
+          </fieldset>
+        </details>
         <button id="compare" type="submit" class="button primary" disabled>Compare files</button>
         <button id="cancel" type="button" class="button subtle" hidden>Cancel comparison</button>
         <div id="progress" class="progress" hidden>
@@ -77,6 +89,7 @@
         <h2>Differences</h2>
         <button type="button" class="button outline" id="download"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg><span>Download diff</span></button>
       </div>
+      <p id="settings-used" class="feedback"></p>
       <p id="export-status" class="feedback" role="status"></p>
       <div class="filters" role="group" aria-label="Filter by change">
         <button type="button" class="filter" data-filter="all" aria-pressed="true">All <span></span></button>

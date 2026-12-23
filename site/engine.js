@@ -126,7 +126,7 @@ self.addEventListener('message', async ({ data }) => {
       jobId = data.jobId;
       keyColumns = data.columns;
       db = await openComparison(jobId);
-      value = await runComparison(db, inputRows(data.original), inputRows(data.updated), keyColumns, progress);
+      value = await runComparison(db, inputRows(data.original), inputRows(data.updated), keyColumns, progress, data.settings);
     } else if (type === 'page') {
       value = await pageOf(db, data.filter, data.offset, data.count);
     } else if (type === 'export') {

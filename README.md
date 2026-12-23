@@ -8,6 +8,10 @@
 - Use **Try sample files** to see a comparison without choosing your own files.
 - Use **Try matching two columns** to match order lines by Order ID and Line ID together.
 
+## Comparison settings
+
+Cells are compared exactly by default. Open **Comparison settings** to ignore letter case, ignore leading, trailing, and repeated spaces, or treat plain numbers within a set distance as equal. Match columns are always compared exactly. Results name the settings used, and the table and download keep the original values.
+
 ## File sizes
 
 CSV input is streamed in a background worker, and the row index and results are kept in temporary browser storage. Capacity depends on your browser's available storage. CSV input must be UTF-8 with a header and no more than 1,024 columns.

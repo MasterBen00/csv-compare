@@ -28,14 +28,16 @@ export function columnsToCompare(before, after, keyColumn) {
     .map((column) => [column, originalIndex.get(column), updatedIndex.get(column)]);
 }
 
-export function rowDifference(id, key, original, updated, columns) {
+const exactMatch = (before, after) => before === after;
+
+export function rowDifference(id, key, original, updated, columns, sameCell = exactMatch) {
   const kind = original === null ? 'added' : updated === null ? 'removed' : 'changed';
   const cells = [];
 
   for (const [column, originalIndex, updatedIndex] of columns) {
     const before = originalIndex === undefined ? null : (original?.[originalIndex] ?? null);
     const after = updatedIndex === undefined ? null : (updated?.[updatedIndex] ?? null);
-    if (before !== after) cells.push({ column, before, after });
+    if (!sameCell(before, after)) cells.push({ column, before, after });
   }
 
   return kind !== 'changed' || cells.length ? { id, kind, key, cells } : null;
