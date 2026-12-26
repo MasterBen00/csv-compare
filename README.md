@@ -21,3 +21,7 @@ Excel uses the worksheet's displayed cell values, including formatted IDs. The f
 ## Deployment
 
 Pushes to `master` trigger Cloudflare Workers Builds. Cloudflare runs `npm test` and then `npx wrangler deploy`. Wrangler builds the static assets, including a local copy of the Excel reader, before publishing.
+
+## Licence
+
+The code is open source under the [MIT licence](LICENSE).
